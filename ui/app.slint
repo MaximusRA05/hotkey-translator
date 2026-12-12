@@ -1,0 +1,677 @@
+import {
+    Button,
+    CheckBox,
+    ComboBox,
+    LineEdit,
+    ListView,
+    Palette,
+    ScrollView,
+    TextEdit,
+} from "std-widgets.slint";
+
+export struct DictEntry {
+    pos: string,
+    terms: string,
+}
+
+export component PopupWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Hotkey Translator";
+    preferred-width: 460px;
+    preferred-height: 580px;
+    min-width: 360px;
+    min-height: 420px;
+    background: #F3F3F3;
+    default-font-family: "Segoe UI";
+
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    in-out property <string> source-text;
+    in property <string> translation;
+    in property <string> transliteration;
+    in property <string> detected-label;
+    in property <[DictEntry]> dictionary;
+    in property <string> ai-text;
+    in property <string> status;
+    in property <bool> busy;
+    in property <bool> ai-busy;
+    in-out property <int> language-index;
+    in property <[string]> language-names;
+
+    in-out property <length> drag-dx;
+    in-out property <length> drag-dy;
+
+    callback translate-requested(string);
+    callback ai-requested();
+    callback language-changed(int);
+    callback settings-requested();
+    callback hide-requested();
+    callback drag-moved(length, length);
+
+    property <length> drag-last-x;
+    property <length> drag-last-y;
+    property <bool> dragging;
+    property <bool> status-is-error: root.status.starts-with("!");
+
+    forward-focus: source-input;
+
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.hide-requested();
+                return accept;
+            }
+            if (event.modifiers.control && event.text == Key.Return) {
+                root.translate-requested(root.source-text);
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            background: #FBFBFB;
+            border-color: #D5D5D5;
+            border-width: 1px;
+            border-radius: 8px;
+            clip: true;
+
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 10px;
+                padding-bottom: 12px;
+                spacing: 8px;
+
+                // Draggable title strip (the window is frameless).
+                // drag-dx / drag-dy hold the pointer delta since the
+                // previous pointer event; drag-moved reports the same pair.
+                Rectangle {
+                    preferred-height: 34px;
+                    height: 34px;
+                    background: #F3F3F3;
+                    border-radius: 6px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+                            border-radius: 6px;
+
+                            drag-area := TouchArea {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down) {
+                                        root.dragging = true;
+                                        root.drag-last-x = drag-area.pressed-x;
+                                        root.drag-last-y = drag-area.pressed-y;
+                                        root.drag-dx = 0px;
+                                        root.drag-dy = 0px;
+                                    }
+                                    if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                        root.dragging = false;
+                                    }
+                                }
+                                moved => {
+                                    if (root.dragging) {
+                                        root.drag-dx = drag-area.mouse-x - root.drag-last-x;
+                                        root.drag-dy = drag-area.mouse-y - root.drag-last-y;
+                                        root.drag-last-x = drag-area.mouse-x;
+                                        root.drag-last-y = drag-area.mouse-y;
+                                        root.drag-moved(root.drag-dx, root.drag-dy);
+                                    }
+                                }
+                            }
+
+                            Text {
+                                x: 8px;
+                                y: 0px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                text: "Hotkey Translator";
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: #1B1B1B;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Button {
+                            text: "⚙";
+                            preferred-width: 34px;
+                            clicked => {
+                                root.settings-requested();
+                            }
+                        }
+
+                        Button {
+                            text: "×";
+                            preferred-width: 34px;
+                            clicked => {
+                                root.hide-requested();
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "Мова перекладу:";
+                        font-size: 13px;
+                        color: #1B1B1B;
+                        vertical-alignment: center;
+                    }
+
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.language-names;
+                        current-index <=> root.language-index;
+                        selected => {
+                            root.language-changed(root.language-index);
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Текст для перекладу:";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #1B1B1B;
+                }
+
+                Rectangle {
+                    preferred-height: 112px;
+                    background: #FFFFFF;
+                    border-color: #D5D5D5;
+                    border-width: 1px;
+                    border-radius: 6px;
+
+                    source-input := TextEdit {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        text <=> root.source-text;
+                        placeholder-text: "Введіть текст для перекладу…";
+                        font-size: 14px;
+                        key-pressed(event) => {
+                            if (event.text == Key.Escape) {
+                                root.hide-requested();
+                                return accept;
+                            }
+                            if (event.modifiers.control && event.text == Key.Return) {
+                                root.translate-requested(root.source-text);
+                                return accept;
+                            }
+                            // Slint matches the Paste shortcut by the produced
+                            // character ("v"), which fails on the Ukrainian/
+                            // Russian layout (physical V key produces "м"/"в")
+                            // — including the synthetic Ctrl+V Windows sends
+                            // after a Win+V clipboard-history pick. Intercept
+                            // by physical key position instead.
+                            if (event.modifiers.control && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "в" || event.text == "В")) {
+                                source-input.paste();
+                                return accept;
+                            }
+                            if (event.modifiers.control && (event.text == "x" || event.text == "X" || event.text == "ч" || event.text == "Ч")) {
+                                source-input.cut();
+                                return accept;
+                            }
+                            if (event.modifiers.control && (event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С")) {
+                                source-input.copy();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Button {
+                        horizontal-stretch: 1;
+                        text: root.busy ? "Перекладається…" : "Перекласти";
+                        primary: true;
+                        enabled: !root.busy;
+                        clicked => {
+                            root.translate-requested(root.source-text);
+                        }
+                    }
+
+                    Button {
+                        horizontal-stretch: 1;
+                        text: root.ai-busy ? "Запитується…" : "AI пояснення";
+                        enabled: !root.ai-busy;
+                        clicked => {
+                            root.ai-requested();
+                        }
+                    }
+                }
+
+                if root.detected-label != "": Text {
+                    text: root.detected-label;
+                    font-size: 12px;
+                    color: #5D5D5D;
+                }
+
+                Text {
+                    text: "Переклад:";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #1B1B1B;
+                }
+
+                Rectangle {
+                    preferred-height: 84px;
+                    background: #FFFFFF;
+                    border-color: #D5D5D5;
+                    border-width: 1px;
+                    border-radius: 6px;
+
+                    TextEdit {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+                        text: root.translation;
+                        read-only: true;
+                        placeholder-text: "Результат перекладу з’явиться тут…";
+                        font-size: 14px;
+                    }
+                }
+
+                if root.transliteration != "": HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: "Транслітерація:";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: #1B1B1B;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.transliteration;
+                        font-size: 12px;
+                        color: #5D5D5D;
+                        wrap: TextWrap.word-wrap;
+                    }
+                }
+
+                if root.dictionary.length > 0: VerticalLayout {
+                    spacing: 4px;
+
+                    Text {
+                        text: "Словникові значення:";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: #1B1B1B;
+                    }
+
+                    Rectangle {
+                        preferred-height: 92px;
+                        background: #FFFFFF;
+                        border-color: #D5D5D5;
+                        border-width: 1px;
+                        border-radius: 6px;
+
+                        ListView {
+                            x: 8px;
+                            y: 6px;
+                            width: parent.width - 16px;
+                            height: parent.height - 12px;
+
+                            for entry in root.dictionary: Rectangle {
+                                height: 28px;
+                                preferred-height: 28px;
+                                background: transparent;
+
+                                HorizontalLayout {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    spacing: 8px;
+
+                                    Text {
+                                        preferred-width: 110px;
+                                        width: 110px;
+                                        text: entry.pos;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: #0067C0;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: entry.terms;
+                                        font-size: 13px;
+                                        color: #1B1B1B;
+                                        wrap: TextWrap.word-wrap;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: "AI-пояснення:";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: #1B1B1B;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #FFFFFF;
+                    border-color: #D5D5D5;
+                    border-width: 1px;
+                    border-radius: 6px;
+
+                    ScrollView {
+                        x: 6px;
+                        y: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height - 12px;
+
+                        VerticalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 4px;
+
+                            if root.ai-text == "": Text {
+                                text: "AI-пояснення з’явиться тут.";
+                                font-size: 13px;
+                                color: #8A8A8A;
+                                wrap: TextWrap.word-wrap;
+                            }
+
+                            if root.ai-text != "": Text {
+                                text: root.ai-text;
+                                font-size: 13px;
+                                color: #1B1B1B;
+                                wrap: TextWrap.word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    preferred-height: 24px;
+                    height: 24px;
+                    background: #F3F3F3;
+                    border-radius: 4px;
+
+                    Text {
+                        x: 8px;
+                        y: 0px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text: root.status;
+                        font-size: 12px;
+                        color: root.status-is-error ? #B10E1E : #5D5D5D;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Налаштування";
+    preferred-width: 440px;
+    preferred-height: 520px;
+    min-width: 440px;
+    max-width: 440px;
+    min-height: 520px;
+    max-height: 520px;
+    background: #F3F3F3;
+    default-font-family: "Segoe UI";
+
+    init => {
+        Palette.color-scheme = ColorScheme.light;
+    }
+
+    in-out property <int> language-index;
+    in property <[string]> language-names;
+    in-out property <string> model;
+    in-out property <string> api-key;
+    in property <string> api-key-hint;
+    in-out property <bool> auto-ai;
+    in-out property <bool> autostart;
+    in-out property <string> hotkey;
+    in property <string> status;
+
+    // True while the api-key field holds unsaved text (variant A: pasting
+    // only fills the field; the explicit Save button persists it).
+    property <bool> api-key-dirty: root.api-key != "";
+
+    callback changed();
+    callback save-api-key-requested();
+    callback close-requested();
+
+    property <bool> status-is-error: root.status.starts-with("!");
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 18px;
+        padding-bottom: 16px;
+        spacing: 12px;
+
+        Text {
+            text: "Налаштування";
+            font-size: 18px;
+            font-weight: 600;
+            color: #1B1B1B;
+        }
+
+        Text {
+            text: "Мова перекладу:";
+            font-size: 13px;
+            font-weight: 600;
+            color: #1B1B1B;
+        }
+
+        ComboBox {
+            model: root.language-names;
+            current-index <=> root.language-index;
+            selected => {
+                root.changed();
+            }
+        }
+
+        Text {
+            text: "Модель OpenRouter:";
+            font-size: 13px;
+            font-weight: 600;
+            color: #1B1B1B;
+        }
+
+        model-input := LineEdit {
+            text <=> root.model;
+            placeholder-text: "openrouter/free";
+            edited => {
+                root.changed();
+            }
+            accepted => {
+                root.changed();
+            }
+            // See the popup source field: physical-key Paste/Cut/Copy
+            // interception for non-Latin keyboard layouts.
+            key-pressed(event) => {
+                if (event.modifiers.control && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "в" || event.text == "В")) {
+                    model-input.paste();
+                    return accept;
+                }
+                if (event.modifiers.control && (event.text == "x" || event.text == "X" || event.text == "ч" || event.text == "Ч")) {
+                    model-input.cut();
+                    return accept;
+                }
+                if (event.modifiers.control && (event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С")) {
+                    model-input.copy();
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        Text {
+            text: "Ключ API OpenRouter:";
+            font-size: 13px;
+            font-weight: 600;
+            color: #1B1B1B;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            api-key-input := LineEdit {
+                horizontal-stretch: 1;
+                text <=> root.api-key;
+                input-type: InputType.password;
+                placeholder-text: "Введіть ключ API";
+                edited => {
+                    root.changed();
+                }
+                accepted => {
+                    root.changed();
+                }
+                key-pressed(event) => {
+                    if (event.modifiers.control && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "в" || event.text == "В")) {
+                        api-key-input.paste();
+                        return accept;
+                    }
+                    if (event.modifiers.control && (event.text == "x" || event.text == "X" || event.text == "ч" || event.text == "Ч")) {
+                        api-key-input.cut();
+                        return accept;
+                    }
+                    if (event.modifiers.control && (event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С")) {
+                        api-key-input.copy();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+
+            Button {
+                text: "Зберегти ключ";
+                primary: true;
+                enabled: root.api-key-dirty;
+                clicked => {
+                    root.save-api-key-requested();
+                }
+            }
+        }
+
+        if root.api-key-hint != "": Text {
+            text: root.api-key-hint;
+            font-size: 12px;
+            color: root.api-key-dirty ? #9D5D00 : #5D5D5D;
+            wrap: TextWrap.word-wrap;
+        }
+
+        Text {
+            text: "Гаряча клавіша:";
+            font-size: 13px;
+            font-weight: 600;
+            color: #1B1B1B;
+        }
+
+        hotkey-input := LineEdit {
+            text <=> root.hotkey;
+            placeholder-text: "alt+q";
+            edited => {
+                root.changed();
+            }
+            accepted => {
+                root.changed();
+            }
+            key-pressed(event) => {
+                if (event.modifiers.control && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" || event.text == "в" || event.text == "В")) {
+                    hotkey-input.paste();
+                    return accept;
+                }
+                if (event.modifiers.control && (event.text == "x" || event.text == "X" || event.text == "ч" || event.text == "Ч")) {
+                    hotkey-input.cut();
+                    return accept;
+                }
+                if (event.modifiers.control && (event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С")) {
+                    hotkey-input.copy();
+                    return accept;
+                }
+                reject
+            }
+        }
+
+        CheckBox {
+            text: "Автоматично отримувати AI-пояснення";
+            checked <=> root.auto-ai;
+            toggled => {
+                root.changed();
+            }
+        }
+
+        CheckBox {
+            text: "Запускати разом із Windows";
+            checked <=> root.autostart;
+            toggled => {
+                root.changed();
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+        }
+
+        Text {
+            text: root.status;
+            font-size: 12px;
+            color: root.status-is-error ? #B10E1E : #5D5D5D;
+            wrap: TextWrap.word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+
+            Button {
+                text: "Закрити";
+                clicked => {
+                    root.close-requested();
+                }
+            }
+        }
+    }
+}

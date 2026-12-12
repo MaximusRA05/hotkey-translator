@@ -1,0 +1,9 @@
+/target
+/installer/Output/
+
+# Local agent/dev artifacts — not part of the distributed sources.
+tools/prompts/
+/tools/oc-agent.ps1
+docs/settings-redesign.html
+nul
+*.log

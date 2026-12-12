@@ -1,0 +1,26 @@
+[package]
+name = "hotkey-translator"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Windows tray translator: global hotkey, instant popup translation, optional OpenRouter AI explanations"
+build = "build.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+slint = { version = "1", default-features = false, features = ["std", "backend-winit", "renderer-software", "compat-1-2", "unstable-winit-030"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+tokio-util = "0.7"
+futures-util = "0.3"
+global-hotkey = "0.7"
+tray-icon = "0.21"
+arboard = "3"
+keyring = { version = "3", features = ["windows-native"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Registry", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_Security"] }
+
+[build-dependencies]
+slint-build = "1"
+
